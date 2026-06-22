@@ -1,0 +1,95 @@
+version: '3.8'
+
+services:
+  # Redis cache required by the Spring Boot backend
+  redis:
+    image: redis:alpine
+    container_name: final-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    restart: always
+
+  # OPTIONAL: Local PostgreSQL database (commented out by default)
+  # To use a local database instead of the remote IP database:
+  # 1. Uncomment this service block.
+  # 2. Update DATABASE_URL in .env to: jdbc:postgresql://db:5432/postgres
+  # 3. Update DATABASE_USER and DATABASE_PASSWORD to postgres / postgres_dev_password
+  # db:
+  #   image: postgres:15-alpine
+  #   container_name: final-postgres
+  #   environment:
+  #     POSTGRES_DB: postgres
+  #     POSTGRES_USER: postgres
+  #     POSTGRES_PASSWORD: postgres_dev_password
+  #   ports:
+  #     - "5432:5432"
+  #   volumes:
+  #     - postgres_data:/var/lib/postgresql/data
+  #   restart: always
+
+  # Spring Boot Java Backend
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: final-backend
+    ports:
+      - "8080:8080"
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - DATABASE_USER=${DATABASE_USER}
+      - DATABASE_PASSWORD=${DATABASE_PASSWORD}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRATION=${JWT_EXPIRATION}
+      - SERVER_PORT=8080
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD}
+      - REDIS_DATABASE=${REDIS_DATABASE}
+    depends_on:
+      - redis
+      # - db # Uncomment if using local database container
+    restart: always
+
+  # React Vite Frontend served via Nginx
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=${VITE_API_URL}
+    container_name: final-frontend
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend
+    restart: always
+
+  # Python Flask App (arduino)
+  arduino-app:
+    build:
+      context: ./arduino
+      dockerfile: Dockerfile
+    container_name: final-arduino-app
+    ports:
+      - "${FLASK_PORT:-3000}:3000"
+    environment:
+      - ROBOFLOW_API_KEY=${ROBOFLOW_API_KEY}
+      - ROBOFLOW_MODEL_ID=${ROBOFLOW_MODEL_ID}
+      - SERIAL_PORT=${SERIAL_PORT}
+      - SERIAL_BAUDRATE=${SERIAL_BAUDRATE}
+      - BACKEND_URL=${BACKEND_URL}
+      - FLASK_PORT=3000
+      - FLASK_SSL=${FLASK_SSL}
+    depends_on:
+      - backend
+    volumes:
+      - arduino_uploads:/app/static/uploads
+    restart: always
+
+volumes:
+  redis_data:
+  # postgres_data: # Uncomment if using local database container
+  arduino_uploads:
